@@ -1,0 +1,57 @@
+# Git attributes for VORTEX TV project
+
+# APK files (binários grandes)
+*.apk binary
+*.apk -diff
+
+# SQL database files (binários)
+*.db binary
+*.sqlite binary
+*.db-shm binary
+*.db-wal binary
+
+# Imagens
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.svg binary
+*.ico binary
+
+# Fontes
+*.otf binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+
+# Vídeos
+*.mp4 binary
+*.webm binary
+*.avi binary
+
+# Arquivos de texto com line endings
+*.php text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.xml text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.txt text eol=lf
+*.conf text eol=lf
+*.htaccess text eol=lf
+.gitignore text eol=lf
+.dockerignore text eol=lf
+Dockerfile text eol=lf
+
+# Shell scripts
+*.sh text eol=lf
+*.bash text eol=lf
+
+# Linguist (GitHub) - não contar assets no stats
+assets/* linguist-vendored
+uploads/* linguist-vendored
+lib/vendor/* linguist-vendored

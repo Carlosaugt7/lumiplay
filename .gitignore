@@ -1,0 +1,43 @@
+# Arquivos sensíveis do banco de dados
+/private/*.sqlite
+/private/*.sqlite-shm
+/private/*.sqlite-wal
+/private/database.php
+/private/*.lock
+
+# Uploads (manter estrutura mas não os arquivos)
+/uploads/*
+!/uploads/.gitkeep
+
+# Configurações locais
+.env
+.env.local
+*.log
+error_log
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Temporários
+/tmp/
+/temp/
+*.tmp
+*.bak
+*.backup
+
+# Node (se houver)
+node_modules/
+
+# Instaladores (não commitar na produção)
+install_reseller_system.php
+check_reseller_system.php
+
+# Docker local
+.dockerignore
+docker-compose.override.yml
