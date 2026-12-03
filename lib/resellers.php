@@ -513,3 +513,27 @@ function reseller_require_auth(): array {
     }
     return $reseller;
 }
+
+
+/**
+ * Trocar senha de revendedor (Admin ou próprio revendedor)
+ */
+function reseller_change_password(int $reseller_id, string $new_password, ?string $current_password = null): void {
+    if (strlen($new_password) < 6 || strlen($new_password) > 72) {
+        throw new InvalidArgumentException('A nova senha deve ter de 6 a 72 caracteres.');
+    }
+    
+    $reseller = reseller_get($reseller_id);
+    
+    // Se forneceu senha atual, validar (revendedor trocando própria senha)
+    if ($current_password !== null) {
+        if (!password_verify($current_password, $reseller['password_hash'])) {
+            throw new InvalidArgumentException('Senha atual incorreta.');
+        }
+    }
+    
+    $password_hash = password_hash($new_password, PASSWORD_DEFAULT);
+    execute('UPDATE resellers SET password_hash=?, updated_at=? WHERE id=?', [$password_hash, time(), $reseller_id]);
+    
+    audit('reseller_password_changed', $reseller['username']);
+}

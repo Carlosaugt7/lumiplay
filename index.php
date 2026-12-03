@@ -10,14 +10,14 @@ require_once __DIR__.'/lib/music.php';
 require_once __DIR__.'/lib/manual_users.php';manual_schema();
 require_once __DIR__.'/lib/server_profiles.php';profiles_schema();
 require_once __DIR__.'/lib/resellers.php';reseller_schema();
-$pages=['sports'=>'Futebol','music'=>'Música','dashboard'=>'Visão geral','profiles'=>'Perfis e servidores','users'=>'Usuários','resellers'=>'Revenda','connection'=>'Conexão do app','activations'=>'Ativações M3U','trials'=>'Teste automático','appearance'=>'Aparência','support'=>'Suporte','servers'=>'Servidores / DNS','profile'=>'Minha conta'];
-$page=(string)($_GET['page']??'users');
-if($page==='dashboard'){$page='users';$_GET['page']='users';}
+require_once __DIR__.'/lib/dashboard_stats.php';
+$pages=['sports'=>'Futebol','music'=>'Música','dashboard'=>'Dashboard','profiles'=>'Perfis e servidores','users'=>'Usuários','resellers'=>'Revenda','connection'=>'Conexão do app','activations'=>'Ativações M3U','trials'=>'Teste automático','appearance'=>'Aparência','support'=>'Suporte','servers'=>'Servidores / DNS','profile'=>'Minha conta'];
+$page=(string)($_GET['page']??'dashboard');
 if($page==='profiles'){$page='users';$_GET['page']='users';$_GET['accounts']='1';}
 if(!isset($pages[$page])){http_response_code(404);exit('Esta área não faz parte deste painel.');}
 if($_SERVER['REQUEST_METHOD']==='POST'){
  csrf();$action=(string)($_POST['action']??'');$id=(int)($_POST['id']??0);
- $actions=['sports'=>['sports_save'],'music'=>['music_save'],'dashboard'=>[],'profiles'=>['profile_link','profile_toggle'],'users'=>['user_save','user_delete','profile_link','profile_toggle'],'resellers'=>['reseller_save','reseller_delete','reseller_add_credits','reseller_remove_credits','reseller_toggle_block'],'connection'=>[],'activations'=>['activation_save','activation_delete'],'trials'=>['trial_config','trial_delete'],'appearance'=>['settings_save','features_save','upload','asset_reset','intro_save'],'support'=>['support_save'],'servers'=>['server_save','server_delete','server_restore','server_probe'],'profile'=>['profile_save']];
+ $actions=['sports'=>['sports_save'],'music'=>['music_save'],'dashboard'=>[],'profiles'=>['profile_link','profile_toggle'],'users'=>['user_save','user_delete','profile_link','profile_toggle'],'resellers'=>['reseller_save','reseller_delete','reseller_add_credits','reseller_remove_credits','reseller_toggle_block','reseller_change_password'],'connection'=>[],'activations'=>['activation_save','activation_delete'],'trials'=>['trial_config','trial_delete'],'appearance'=>['settings_save','features_save','upload','asset_reset','intro_save'],'support'=>['support_save'],'servers'=>['server_save','server_delete','server_restore','server_probe'],'profile'=>['profile_save']];
  if(!in_array($action,$actions[$page],true)){http_response_code(400);exit('Operação inválida para esta página.');}
  try{
   if($action==='sports_save'){sports_save($_POST);
@@ -42,6 +42,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    $credits=(int)($_POST['credits']??0);reseller_remove_credits($id,$credits,'Remoção manual pelo administrador',(int)$_SESSION['admin_id']);
   }elseif($action==='reseller_toggle_block'){
    $reseller=reseller_get($id);$new_blocked=$reseller['blocked']?0:1;execute('UPDATE resellers SET blocked=?, updated_at=? WHERE id=?',[$new_blocked,time(),$id]);audit('reseller_blocked_toggled',$reseller['username'].':'.($new_blocked?'bloqueado':'desbloqueado'));$_SESSION['notice']='Revendedor '.($new_blocked?'bloqueado':'desbloqueado').' com sucesso!';
+  }elseif($action==='reseller_change_password'){
+   $new_password=(string)($_POST['new_password']??'');reseller_change_password($id,$new_password);$_SESSION['notice']='Senha alterada com sucesso!';
   }elseif($action==='intro_save'){
    setting_put('intro_enabled',isset($_POST['intro_enabled'])?'1':'0');audit('intro_updated');
   }elseif($action==='server_save'){
