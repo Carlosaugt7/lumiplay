@@ -1,0 +1,15 @@
+types {
+    text/html                             html htm shtml;
+    text/css                              css;
+    text/xml                              xml;
+    image/gif                             gif;
+    image/jpeg                            jpeg jpg;
+    image/png                             png;
+    image/webp                            webp;
+    image/svg+xml                         svg svgz;
+    application/javascript                js;
+    application/json                      json;
+    application/vnd.android.package-archive apk;
+    application/octet-stream              bin exe dll;
+    application/pdf                       pdf;
+}
