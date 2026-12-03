@@ -11,13 +11,13 @@ LABEL description="Servidor de Download APK VORTEX TV"
 RUN mkdir -p /usr/share/nginx/html/downloads
 
 # Copiar APK (você deve colocar o arquivo aqui antes do build)
-COPY Lumi-Play-2.3.36.apk /usr/share/nginx/html/downloads/
+COPY apk-server/Lumi-Play-2.3.36.apk /usr/share/nginx/html/downloads/
 
 # Copiar página de download
-COPY index.html /usr/share/nginx/html/
+COPY apk-server/index.html /usr/share/nginx/html/
 
 # Configuração customizada do Nginx
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY apk-server/nginx.conf /etc/nginx/conf.d/default.conf
 
 # Ajustar permissões
 RUN chmod -R 755 /usr/share/nginx/html
