@@ -1,5 +1,2 @@
-# Ignorar o APK (arquivo grande, não commitar)
-*.apk
-
 # Logs locais
 *.log
