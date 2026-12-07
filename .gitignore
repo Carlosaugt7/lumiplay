@@ -1,11 +1,20 @@
-# Arquivos sensíveis do banco de dados
+# Arquivos sensíveis do banco de dados e sessões locais
 /private/*.sqlite
 /private/*.sqlite-shm
 /private/*.sqlite-wal
 /private/database.php
 /private/*.lock
+/private/*.jks
+/private/*.keystore
+/private/install.php
+/private/setup.guard
+/private/sessions/*
+!/private/sessions/.gitkeep
 
-# Uploads (manter estrutura mas não os arquivos)
+# Pasta fonte bruta de referência local (não enviar ao repositório de produção)
+/LUMI PLAY MAX/
+
+# Uploads (manter estrutura mas não os arquivos locais)
 /uploads/*
 !/uploads/.gitkeep
 
@@ -34,10 +43,9 @@ Thumbs.db
 # Node (se houver)
 node_modules/
 
-# Instaladores (não commitar na produção)
+# Instaladores legados
 install_reseller_system.php
 check_reseller_system.php
 
-# Docker local
-.dockerignore
+# Docker override local
 docker-compose.override.yml

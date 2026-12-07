@@ -1,58 +1,86 @@
 <?php
 /**
- * Dashboard - Estatísticas Gerais do Sistema
- * Visão geral de revendas, usuários, servidores e saldo
+ * Dashboard - Estatísticas Gerais do Sistema (Consultas Agregadas Otimizadas)
  */
 
-/**
- * Obter estatísticas gerais do dashboard
- */
 function dashboard_get_stats(): array {
-    // Estatísticas de Aparelhos (Usuários)
-    $devices_total = (int)execute('SELECT COUNT(*) as count FROM users')->fetch()['count'];
-    $devices_active = (int)execute('SELECT COUNT(*) as count FROM users WHERE last_seen >= ?', [time() - 300])->fetch()['count'];
-    $devices_online = (int)execute('SELECT COUNT(*) as count FROM users WHERE last_seen >= ?', [time() - 120])->fetch()['count'];
-    $devices_blocked = (int)execute('SELECT COUNT(*) as count FROM users WHERE blocked = 1')->fetch()['count'];
-    
-    // Estatísticas de Revendas
-    $resellers_total = (int)execute('SELECT COUNT(*) as count FROM resellers')->fetch()['count'];
-    $resellers_masters = (int)execute('SELECT COUNT(*) as count FROM resellers WHERE is_master = 1')->fetch()['count'];
-    $resellers_subs = (int)execute('SELECT COUNT(*) as count FROM resellers WHERE is_master = 0')->fetch()['count'];
-    $resellers_blocked = (int)execute('SELECT COUNT(*) as count FROM resellers WHERE blocked = 1')->fetch()['count'];
-    
-    // Saldo Disponível (créditos não utilizados)
-    $credits_result = execute('SELECT SUM(credits_total) as total, SUM(credits_used) as used FROM resellers')->fetch();
-    $credits_total = (int)($credits_result['total'] ?? 0);
-    $credits_used = (int)($credits_result['used'] ?? 0);
-    $credits_available = $credits_total - $credits_used;
-    
-    // Servidores e DNS
-    $servers_total = (int)execute('SELECT COUNT(*) as count FROM servers')->fetch()['count'];
-    $servers_active = (int)execute('SELECT COUNT(*) as count FROM servers WHERE active = 1')->fetch()['count'];
-    $servers_inactive = $servers_total - $servers_active;
-    
-    // Ativações M3U
-    $activations_total = (int)execute('SELECT COUNT(*) as count FROM remote_activations')->fetch()['count'];
-    $activations_active = (int)execute('SELECT COUNT(*) as count FROM remote_activations WHERE active = 1')->fetch()['count'];
-    
-    // Testes Automáticos
-    $trials_total = (int)execute('SELECT COUNT(*) as count FROM free_trials')->fetch()['count'];
-    $trials_active = (int)execute('SELECT COUNT(*) as count FROM free_trials WHERE expires_at > ?', [time()])->fetch()['count'];
-    
+    $now = time();
+
+    $u = execute(
+        'SELECT 
+            COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN blocked = 0 AND last_seen >= ? THEN 1 ELSE 0 END), 0) AS active,
+            COALESCE(SUM(CASE WHEN blocked = 0 AND last_seen >= ? THEN 1 ELSE 0 END), 0) AS online,
+            COALESCE(SUM(CASE WHEN blocked = 1 THEN 1 ELSE 0 END), 0) AS blocked
+         FROM users',
+        [$now - 300, $now - 120]
+    )->fetch();
+
+    $r = execute(
+        'SELECT 
+            COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN is_master = 1 THEN 1 ELSE 0 END), 0) AS masters,
+            COALESCE(SUM(CASE WHEN is_master = 0 THEN 1 ELSE 0 END), 0) AS subs,
+            COALESCE(SUM(CASE WHEN blocked = 1 THEN 1 ELSE 0 END), 0) AS blocked,
+            COALESCE(SUM(credits_total), 0) AS credits_total,
+            COALESCE(SUM(credits_used), 0) AS credits_used
+         FROM resellers'
+    )->fetch();
+
+    $reseller_devices = (int)execute('SELECT COUNT(*) FROM reseller_users')->fetchColumn();
+
+    $s = execute(
+        'SELECT 
+            COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN active = 1 THEN 1 ELSE 0 END), 0) AS active
+         FROM servers
+         WHERE NOT EXISTS(SELECT 1 FROM server_visibility v WHERE v.server_id = servers.id AND (v.internal = 1 OR v.archived = 1))'
+    )->fetch();
+
+    $a = execute(
+        'SELECT 
+            COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN active = 1 THEN 1 ELSE 0 END), 0) AS active
+         FROM remote_activations'
+    )->fetch();
+
+    $t = execute(
+        'SELECT 
+            COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN expires_at > ? THEN 1 ELSE 0 END), 0) AS active
+         FROM free_trials',
+        [$now]
+    )->fetch();
+
+    $devices_total = (int)$u['total'];
+    $devices_online = (int)$u['online'];
+    $resellers_total = (int)$r['total'];
+    $resellers_blocked = (int)$r['blocked'];
+    $credits_total = (int)$r['credits_total'];
+    $credits_used = (int)$r['credits_used'];
+    $credits_available = max(0, $credits_total - $credits_used);
+    $servers_total = (int)$s['total'];
+    $servers_active = (int)$s['active'];
+    $activations_total = (int)$a['total'];
+    $activations_active = (int)$a['active'];
+    $trials_total = (int)$t['total'];
+    $trials_active = (int)$t['active'];
+
     return [
         'devices' => [
             'total' => $devices_total,
-            'active' => $devices_active,
+            'active' => (int)$u['active'],
             'online' => $devices_online,
-            'blocked' => $devices_blocked,
-            'offline' => $devices_total - $devices_online,
+            'blocked' => (int)$u['blocked'],
+            'offline' => max(0, $devices_total - $devices_online),
         ],
         'resellers' => [
             'total' => $resellers_total,
-            'masters' => $resellers_masters,
-            'subs' => $resellers_subs,
+            'masters' => (int)$r['masters'],
+            'subs' => (int)$r['subs'],
             'blocked' => $resellers_blocked,
-            'active' => $resellers_total - $resellers_blocked,
+            'active' => max(0, $resellers_total - $resellers_blocked),
+            'devices' => $reseller_devices,
         ],
         'credits' => [
             'total' => $credits_total,
@@ -63,50 +91,35 @@ function dashboard_get_stats(): array {
         'servers' => [
             'total' => $servers_total,
             'active' => $servers_active,
-            'inactive' => $servers_inactive,
+            'inactive' => max(0, $servers_total - $servers_active),
         ],
         'activations' => [
             'total' => $activations_total,
             'active' => $activations_active,
-            'inactive' => $activations_total - $activations_active,
+            'inactive' => max(0, $activations_total - $activations_active),
         ],
         'trials' => [
             'total' => $trials_total,
             'active' => $trials_active,
-            'expired' => $trials_total - $trials_active,
+            'expired' => max(0, $trials_total - $trials_active),
         ],
     ];
 }
 
-/**
- * Renderizar card do dashboard
- */
 function dashboard_card(string $title, string $value, string $subtitle, string $icon, string $color = 'blue', string $link = ''): string {
-    $colors = [
-        'blue' => ['bg' => '#1e3a8a', 'border' => '#3b82f6', 'icon' => '#60a5fa'],
-        'green' => ['bg' => '#065f46', 'border' => '#10b981', 'icon' => '#34d399'],
-        'yellow' => ['bg' => '#78350f', 'border' => '#f59e0b', 'icon' => '#fbbf24'],
-        'red' => ['bg' => '#7f1d1d', 'border' => '#ef4444', 'icon' => '#f87171'],
-        'purple' => ['bg' => '#581c87', 'border' => '#a855f7', 'icon' => '#c084fc'],
-        'teal' => ['bg' => '#134e4a', 'border' => '#14b8a6', 'icon' => '#2dd4bf'],
-    ];
-    
-    $c = $colors[$color] ?? $colors['blue'];
-    $link_attr = $link ? 'href="'.h($link).'" style="text-decoration:none"' : 'style="cursor:default"';
-    
-    return '<a '.$link_attr.' class="dashboard-card" data-color="'.$color.'">
-        <div class="card-icon">'.dashboard_icon($icon).'</div>
+    $href = $link !== '' ? 'href="' . h(panel_path($link)) . '"' : 'role="region"';
+    $tag = $link !== '' ? 'a' : 'div';
+
+    return '<' . $tag . ' ' . $href . ' class="dashboard-card" data-color="' . h($color) . '">
+        <div class="card-icon">' . dashboard_icon($icon) . '</div>
         <div class="card-content">
-            <div class="card-title">'.h($title).'</div>
-            <div class="card-value">'.h($value).'</div>
-            <div class="card-subtitle">'.h($subtitle).'</div>
+            <div class="card-title">' . h($title) . '</div>
+            <div class="card-value">' . h($value) . '</div>
+            <div class="card-subtitle">' . h($subtitle) . '</div>
         </div>
-    </a>';
+    </' . $tag . '>';
 }
 
-/**
- * Ícones SVG para o dashboard
- */
 function dashboard_icon(string $name): string {
     $icons = [
         'devices' => '<path d="M2 3h20v14H2V3Zm0 0 10 7 10-7M8 21h8M12 17v4"/>',
@@ -116,7 +129,6 @@ function dashboard_icon(string $name): string {
         'blocked' => '<circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 14.14 14.14"/>',
         'check' => '<path d="M20 6 9 17l-5-5"/>',
     ];
-    
     $path = $icons[$name] ?? $icons['devices'];
-    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'.$path.'</svg>';
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' . $path . '</svg>';
 }

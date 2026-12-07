@@ -75,8 +75,8 @@ function panel_local_asset_url(string $url): string {
 
     $sourceHost = strtolower((string)($parts['host'] ?? ''));
     $currentHost = strtolower(preg_replace('/:[0-9]{1,5}$/', '', (string)($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '')));
-    $isLocalUpload = $match[1] === 'uploads' && (bool)preg_match('/^[a-f0-9]{32}\.(?:png|jpe?g|webp|mp4)$/D', $match[2]);
-    $bundled = $match[1] === 'assets' && in_array($match[2], ['vortex-logo.png','disney-background.svg','streaming-background.png','flash-logo.png','flash-city.jpg','intro.mp4'], true);
+    $isLocalUpload = $match[1] === 'uploads' && (bool)preg_match('/^[a-f0-9]{32}\.(?:png|jpe?g|webp)$/D', $match[2]);
+    $bundled = $match[1] === 'assets' && in_array($match[2], ['lumi_logo_full.png','lumi_symbol.png','lumi_wordmark.png','lumi-background.png','vortex-logo.png','disney-background.svg','streaming-background.png','flash-logo.png','flash-city.jpg'], true);
     $trustedLocal = $sourceHost === '' || $sourceHost === $currentHost || $isLocalUpload || $bundled;
     if (!$trustedLocal) return $url;
 
@@ -88,54 +88,59 @@ function panel_local_asset_url(string $url): string {
 /** Normalize only the previous product defaults; preserve custom artwork and contact data. */
 function fusion_brand_settings(array $values): array {
     $defaults = [
-        'live_enabled' => '1', 'home_notice' => '', 'app_name' => 'VORTEX TV', 'theme' => 'VORTEX TV',
-        'primary_color' => '#0878f9', 'secondary_color' => '#182233',
-        'focus_color' => '#66dfff', 'support_name' => 'Suporte VORTEX TV',
-        'youtube_api_key' => '', 'youtube_home_query' => 'MaxFusion',
+        'live_enabled' => '1', 'home_notice' => '', 'app_name' => 'Lumi Play', 'theme' => 'Lumi Play',
+        'primary_color' => '#f59e0b', 'secondary_color' => '#0e1324',
+        'focus_color' => '#fbbf24', 'support_name' => 'Suporte Lumi Play',
+        'youtube_api_key' => '', 'youtube_home_query' => 'Lumi Play',
     ];
     $legacy = [
-        'app_name' => ['disney+', 'max flash', 'eppi cinema', 'lumi play', 'lumiplay', 'netflix', 'turbo flix', 'turboflix', 'max pro', 'cinepulse', 'maxfusion', 'maxplay', 'maxplay ultra', 'streamplay'],
-        'theme' => ['disney+', 'max flash', 'eppi cinema', 'lumi play', 'lumiplay', 'netflix', 'turbo flix', 'turboflix', 'max pro', 'cinepulse', 'maxfusion neon', 'ultra classic'],
-        'primary_color' => ['#ff56cd', '#ff6bdd', '#72c798', '#e50914', '#c624ff', '#0078ff', '#f4ba32', '#00d8ff', '#17c98d', '#54e5ac', '#55e6ac'],
-        'secondary_color' => ['#140c29', '#24193e', '#650322', '#080808', '#a66a12', '#08010f', '#8f08db', '#020e1c', '#240609', '#7854ff', '#d9ac52', '#e9bf70'],
-        'focus_color' => ['#a4e1ba', '#e50914', '#c624ff', '#0078ff', '#f4ba32', '#00d8ff', '#ffca69', '#e9bf70'],
-        'support_name' => ['suporte disney+', 'suporte max flash','suporte eppi cinema', 'suporte lumi play', 'suporte netflix', 'suporte turbo flix', 'suporte cinepulse', 'suporte maxfusion', 'suporte maxplay ultra', 'suporte maxplay'],
+        'app_name' => ['vortex tv', 'vortextv', 'disney+', 'max flash', 'eppi cinema', 'netflix', 'turbo flix', 'turboflix', 'max pro', 'cinepulse', 'maxfusion', 'maxplay', 'maxplay ultra', 'streamplay'],
+        'theme' => ['vortex tv', 'vortextv', 'disney+', 'max flash', 'eppi cinema', 'netflix', 'turbo flix', 'turboflix', 'max pro', 'cinepulse', 'maxfusion neon', 'ultra classic'],
+        'primary_color' => ['#0878f9', '#ff56cd', '#ff6bdd', '#72c798', '#e50914', '#c624ff', '#0078ff', '#00d8ff', '#17c98d', '#54e5ac', '#55e6ac'],
+        'secondary_color' => ['#182233', '#140c29', '#24193e', '#650322', '#080808', '#a66a12', '#08010f', '#8f08db', '#020e1c', '#240609', '#7854ff', '#d9ac52', '#e9bf70'],
+        'focus_color' => ['#66dfff', '#0878f9', '#a4e1ba', '#e50914', '#c624ff', '#0078ff', '#00d8ff', '#ffca69', '#e9bf70'],
+        'support_name' => ['suporte vortex tv', 'suporte disney+', 'suporte max flash', 'suporte eppi cinema', 'suporte netflix', 'suporte turbo flix', 'suporte cinepulse', 'suporte maxfusion', 'suporte maxplay ultra', 'suporte maxplay'],
     ];
     foreach ($defaults as $key => $default) {
         $current = strtolower(trim((string)($values[$key] ?? '')));
         if ($current === '' || in_array($current, $legacy[$key] ?? [], true)) $values[$key] = $default;
     }
-    foreach (['logo' => 'vortex-logo.png', 'background' => 'streaming-background.png'] as $key => $asset) {
+    foreach (['logo' => 'lumi_logo_full.png', 'background' => 'lumi-background.png'] as $key => $asset) {
         $url = (string)($values[$key] ?? '');
+        $customEnabled = ($values['custom_'.$key.'_enabled'] ?? '0') === '1';
         $path = (string)parse_url($url, PHP_URL_PATH);
         $bundled = ($key === 'logo'
-            ? (bool)preg_match('~(?:^|/)assets/(?:disney-logo|flash-logo|eppi-logo|lumi_wordmark|netflix-logo|app-logo|cine-logo|maxpro-logo|streamplay-logo)\.(?:png|svg)$~D', $path)
-            : (bool)preg_match('~(?:^|/)assets/(?:disney-background\.svg|flash-city\.jpg|eppi-background\.svg|lumi-background\.png|netflix-background\.png|app-background\.png|cine-background\.jpg|streamplay-background\.png)$~D', $path));
-        if ($url === '' || $bundled) {
-            $values[$key] = brand_asset_url('/assets/'.$asset.'?v=vortex-20261124');
+            ? (bool)preg_match('~(?:^|/)assets/(?:vortex-logo|disney-logo|flash-logo|eppi-logo|lumi_wordmark|lumi_logo_full|netflix-logo|app-logo|cine-logo|maxpro-logo|streamplay-logo)\.(?:png|svg)$~D', $path)
+            : (bool)preg_match('~(?:^|/)assets/(?:streaming-background\.png|disney-background\.svg|flash-city\.jpg|eppi-background\.svg|lumi-background\.png|netflix-background\.png|app-background\.png|cine-background\.jpg|streamplay-background\.png)$~D', $path));
+        if (!$customEnabled || $url === '' || $bundled) {
+            $values[$key] = brand_asset_url('/assets/'.$asset.'?v=lumiplay-20261207');
         } else {
             $values[$key] = panel_local_asset_url($url);
         }
     }
-    if (isset($values['intro_video'])) $values['intro_video'] = panel_local_asset_url((string)$values['intro_video']);
+    unset($values['intro_video'], $values['intro_video_horizontal']);
+    $values['intro_mode'] = 'native';
     $phone = (string)($values['support_phone'] ?? '');
     if (preg_match('/^[1-9][0-9]{9,14}$/D', $phone)) {
         $values['support_qr'] = brand_asset_url('/api/support_qr.php?v='.hash('crc32b', $phone));
     } elseif (isset($values['support_qr'])) {
         $values['support_qr'] = panel_local_asset_url((string)$values['support_qr']);
     }
-    $values['multiserver_enabled']='1';
+    $values['multiserver_enabled'] = '1';
     return $values;
 }
 
 function panel_brand_logo(): string {
-    return brand_asset_url('/assets/vortex-logo.png');
+    return brand_asset_url('/assets/lumi_logo_full.png');
 }
 
-/** Proxy deployments use an explicit public URL instead of trusting arbitrary forwarded headers. */
+/** Detect HTTPS both directly and behind reverse proxies such as Easypanel/Traefik. */
 function panel_https(): bool {
     $public = panel_public_url();
     if ($public !== '') return strtolower((string)parse_url($public, PHP_URL_SCHEME)) === 'https';
     $https = strtolower((string)($_SERVER['HTTPS'] ?? ''));
-    return ($https !== '' && $https !== 'off' && $https !== '0') || (string)($_SERVER['SERVER_PORT'] ?? '') === '443';
+    if (($https !== '' && $https !== 'off' && $https !== '0') || (string)($_SERVER['SERVER_PORT'] ?? '') === '443') return true;
+    $proto = strtolower(trim(explode(',', (string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
+    $ssl = strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_SSL'] ?? '')));
+    return $proto === 'https' || $ssl === 'on';
 }

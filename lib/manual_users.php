@@ -59,7 +59,8 @@ function manual_assignment(array $device):array {
  $row=execute('SELECT u.username,u.blocked,s.id,s.url,s.active,m.password_payload,m.removed FROM users u LEFT JOIN servers s ON s.id=u.server_id LEFT JOIN manual_access m ON m.user_id=u.id WHERE u.id=?',[$device['user_id']])->fetch();
  if(!$row||!$row['id'])throw new RuntimeException('Servidor removido. Fale com o suporte.');
  if($row['removed'])throw new RuntimeException('Acesso removido pelo painel. Entre com outra conta.');
- if($row['blocked']||!$row['active'])throw new RuntimeException('Acesso desativado. Fale com o suporte.');
+ require_once __DIR__.'/resellers.php';
+ if($row['blocked']||!$row['active']||reseller_is_user_blocked((int)$device['user_id']))throw new RuntimeException('Acesso desativado. Fale com o suporte.');
  $data=['username'=>$row['username'],'server'=>$row['url'],'server_id'=>$row['id']];
  if(!empty($row['password_payload']))$data['password']=trial_open($row['password_payload'],'manual:'.$device['user_id'])['password'];
  return $data;

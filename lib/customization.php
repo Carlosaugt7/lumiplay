@@ -13,7 +13,8 @@ function support_phone(string $value):string {
 function customization_defaults():void {
  $s=settings();
  if(!isset($s['intro_enabled']))setting_put('intro_enabled','1');
- foreach(['logo'=>'app-logo.png','background'=>'app-background.png'] as $key=>$asset){if(empty($s[$key])&&is_file(ROOT.'/assets/'.$asset))setting_put($key,'/assets/'.$asset);}
+ if(!isset($s['intro_mode']))setting_put('intro_mode','native');
+ foreach(['logo'=>'lumi_logo_full.png','background'=>'lumi-background.png'] as $key=>$asset){if(empty($s[$key])&&is_file(ROOT.'/assets/'.$asset))setting_put($key,'/assets/'.$asset);}
  if(!isset($s['support_phone'])){
   $phone='';if(preg_match('~^https?://(?:www\.)?wa\.me/([0-9]{10,15})~',$s['support_whatsapp']??'',$m))$phone=$m[1];
   setting_put('support_phone',$phone);

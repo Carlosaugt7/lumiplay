@@ -1,9 +1,12 @@
 <?php
 require __DIR__ . '/lib/bootstrap.php';
+require_once __DIR__ . '/lib/customization.php';
 require_once __DIR__ . '/lib/resellers.php';
 require_once __DIR__ . '/lib/manual_users.php';
+require_once __DIR__ . '/lib/server_profiles.php';
 reseller_schema();
 manual_schema();
+profiles_schema();
 
 start_session();
 $reseller = reseller_require_auth();
@@ -55,14 +58,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Usuário deve ter de 3 a 100 caracteres: letras, números, ponto, @, hífen ou sublinhado.');
             }
             
-            // Verificar se usuário já existe
-            $exists = execute('SELECT id FROM users WHERE username=?', [$username])->fetch();
-            if ($exists) {
-                throw new InvalidArgumentException('Este usuário já existe.');
+            // Verificar se usuário já existe neste servidor
+            $exists = execute('SELECT u.id, COALESCE(m.removed, 0) AS removed FROM users u LEFT JOIN manual_access m ON m.user_id=u.id WHERE u.username=? AND u.server_id=?', [$username, $server_id])->fetch();
+            if ($exists && !(int)$exists['removed']) {
+                throw new InvalidArgumentException('Este usuário já existe neste servidor.');
             }
             
-            if (strlen($password) < 6 || strlen($password) > 72) {
-                throw new InvalidArgumentException('A senha deve ter de 6 a 72 caracteres.');
+            if (strlen($password) < 4 || strlen($password) > 72) {
+                throw new InvalidArgumentException('A senha deve ter de 4 a 72 caracteres.');
             }
             
             $server = execute('SELECT * FROM servers WHERE id=? AND active=1', [$server_id])->fetch();
@@ -70,32 +73,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Selecione um servidor válido.');
             }
             
-            // Consumir crédito
-            if (!reseller_consume_credit($reseller['id'])) {
+            // Consumir crédito (apenas Admin possui créditos ilimitados)
+            if (!reseller_consume_credit((int)$reseller['id'])) {
                 throw new InvalidArgumentException('Não foi possível consumir o crédito.');
             }
             
             try {
-                // Criar usuário
-                $password_hash = password_hash($password, PASSWORD_DEFAULT);
                 $now = time();
-                
+                db()->beginTransaction();
+                if ($exists) {
+                    $user_id = (int)$exists['id'];
+                    execute(
+                        'UPDATE users SET display_name=?, status=?, expiration=?, last_seen=?, blocked=0 WHERE id=?',
+                        [$display_name, 'active', '', $now, $user_id]
+                    );
+                } else {
+                    execute(
+                        'INSERT INTO users(username, server_id, display_name, status, expiration, first_seen, last_seen, blocked) VALUES(?,?,?,?,?,?,?,0)',
+                        [$username, $server_id, $display_name, 'active', '', $now, $now]
+                    );
+                    $user_id = (int)db()->lastInsertId();
+                }
+
+                $sealed = trial_seal(['password' => $password], 'manual:' . $user_id);
+                execute('DELETE FROM manual_revoked WHERE username=? AND server_id=?', [$username, $server_id]);
                 execute(
-                    'INSERT INTO users(username, password_hash, display_name, server_id, status, blocked, created_at, updated_at, last_seen) VALUES(?,?,?,?,?,0,?,?,?)',
-                    [$username, $password_hash, $display_name, $server_id, 'active', $now, $now, $now]
+                    'INSERT INTO manual_access(user_id, removed, password_payload) VALUES(?, 0, ?) ON CONFLICT(user_id) DO UPDATE SET removed=0, password_payload=excluded.password_payload',
+                    [$user_id, $sealed]
                 );
-                
-                $user_id = (int)db()->lastInsertId();
-                
+                profile_store($user_id, $server_id, $username, $password);
+
                 // Vincular ao revendedor
-                reseller_link_user($reseller['id'], $user_id);
+                execute('DELETE FROM reseller_users WHERE user_id=?', [$user_id]);
+                reseller_link_user((int)$reseller['id'], $user_id);
                 
                 audit('reseller_user_created', $reseller['username'] . ':' . $username);
+                db()->commit();
                 $_SESSION['notice'] = 'Usuário criado com sucesso!';
                 
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
+                if (db()->inTransaction()) db()->rollBack();
                 // Reverter consumo do crédito em caso de erro
-                reseller_release_credit($reseller['id']);
+                reseller_release_credit((int)$reseller['id']);
                 throw $e;
             }
         }
@@ -111,6 +130,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $display_name = trim((string)($_POST['display_name'] ?? ''));
             $server_id = (int)($_POST['server_id'] ?? 0);
             $blocked = isset($_POST['blocked']) ? 1 : 0;
+            $new_password = (string)($_POST['password'] ?? '');
             
             if ($display_name === '' || mb_strlen($display_name) > 120) {
                 throw new InvalidArgumentException('Nome do cliente deve ter até 120 caracteres.');
@@ -120,20 +140,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$server) {
                 throw new InvalidArgumentException('Selecione um servidor válido.');
             }
-            
-            execute('UPDATE users SET display_name=?, server_id=?, blocked=?, updated_at=? WHERE id=?', [$display_name, $server_id, $blocked, time(), $id]);
-            
-            // Atualizar senha se fornecida
-            if (isset($_POST['password']) && $_POST['password'] !== '') {
-                $password = (string)$_POST['password'];
-                if (strlen($password) < 6 || strlen($password) > 72) {
-                    throw new InvalidArgumentException('A senha deve ter de 6 a 72 caracteres.');
-                }
-                $password_hash = password_hash($password, PASSWORD_DEFAULT);
-                execute('UPDATE users SET password_hash=? WHERE id=?', [$password_hash, $id]);
+            if ($new_password !== '' && (strlen($new_password) < 4 || strlen($new_password) > 72)) {
+                throw new InvalidArgumentException('A senha deve ter de 4 a 72 caracteres.');
             }
-            
-            audit('reseller_user_updated', $reseller['username'] . ':' . $user['username']);
+
+            $stored_password = $new_password;
+            if ($stored_password === '' && $server_id !== (int)$user['server_id']) {
+                $payload = (string)(execute('SELECT password_payload FROM manual_access WHERE user_id=?', [$id])->fetchColumn() ?: '');
+                if ($payload !== '') {
+                    try { $stored_password = (string)(trial_open($payload, 'manual:' . $id)['password'] ?? ''); } catch (Throwable $e) { $stored_password = ''; }
+                }
+                if ($stored_password === '') {
+                    throw new InvalidArgumentException('Informe a senha da conta ao trocar de servidor.');
+                }
+            }
+
+            db()->beginTransaction();
+            try {
+                if ($server_id !== (int)$user['server_id']) {
+                    execute('INSERT OR IGNORE INTO manual_revoked(username, server_id) VALUES(?,?)', [$user['username'], (int)$user['server_id']]);
+                    execute('DELETE FROM user_servers WHERE user_id=? AND server_id=?', [$id, (int)$user['server_id']]);
+                }
+                execute('UPDATE users SET display_name=?, server_id=?, blocked=? WHERE id=?', [$display_name, $server_id, $blocked, $id]);
+                execute('DELETE FROM manual_revoked WHERE username=? AND server_id=?', [$user['username'], $server_id]);
+                execute('INSERT OR IGNORE INTO manual_access(user_id, removed) VALUES(?, 0)', [$id]);
+                if ($stored_password !== '') {
+                    $sealed = trial_seal(['password' => $stored_password], 'manual:' . $id);
+                    execute('UPDATE manual_access SET removed=0, password_payload=? WHERE user_id=?', [$sealed, $id]);
+                    profile_store($id, $server_id, (string)$user['username'], $stored_password);
+                }
+                audit('reseller_user_updated', $reseller['username'] . ':' . $user['username']);
+                db()->commit();
+            } catch (Throwable $e) {
+                if (db()->inTransaction()) db()->rollBack();
+                throw $e;
+            }
             $_SESSION['notice'] = 'Usuário atualizado com sucesso!';
         }
         
@@ -145,25 +186,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Usuário não encontrado.');
             }
             
-            // Desvincular e excluir
-            reseller_unlink_user($id);
-            execute('DELETE FROM users WHERE id=?', [$id]);
-            
-            // Liberar crédito
-            reseller_release_credit($reseller['id']);
-            
-            audit('reseller_user_deleted', $reseller['username'] . ':' . $user['username']);
+            db()->beginTransaction();
+            try {
+                reseller_unlink_user($id);
+                execute("UPDATE devices SET user_id=NULL, token_hash='', pin_hash='' WHERE user_id=?", [$id]);
+                execute('DELETE FROM user_servers WHERE user_id=?', [$id]);
+                execute('DELETE FROM manual_access WHERE user_id=?', [$id]);
+                if ($user['server_id'] !== null) {
+                    execute('INSERT OR IGNORE INTO manual_revoked(username, server_id) VALUES(?,?)', [$user['username'], (int)$user['server_id']]);
+                }
+                execute('DELETE FROM users WHERE id=?', [$id]);
+                reseller_release_credit((int)$reseller['id']);
+                audit('reseller_user_deleted', $reseller['username'] . ':' . $user['username']);
+                db()->commit();
+            } catch (Throwable $e) {
+                if (db()->inTransaction()) db()->rollBack();
+                throw $e;
+            }
             $_SESSION['notice'] = 'Usuário excluído e crédito liberado!';
         }
         
-        // Criar sub-revenda (apenas Master)
+        // Criar sub-revenda (apenas Master, descontando créditos da conta Master)
         elseif ($action === 'reseller_create_subreseller') {
             if (!$reseller['is_master']) {
                 throw new InvalidArgumentException('Apenas Revendas Master podem criar sub-revendas.');
             }
             
             $_POST['parent_id'] = $reseller['id'];
-            $subreseller_id = reseller_create($_POST);
+            $subreseller_id = reseller_create($_POST, true);
             
             $_SESSION['notice'] = 'Sub-revenda criada com sucesso!';
         }
@@ -240,10 +290,10 @@ $available_credits = reseller_available_credits($reseller['id']);
 $stats = reseller_stats($reseller['id']);
 
 function reseller_page_start(string $title, array $reseller): void {
-    echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . h($title) . ' · Painel de Revenda</title><link rel="icon" type="image/png" href="' . h(panel_path('/assets/vortex-logo.png')) . '"><link rel="stylesheet" href="' . h(panel_path('/assets/admin.css?v=reseller-20261203')) . '"></head><body>';
+    echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . h($title) . ' · Lumi Play Revenda</title><link rel="icon" type="image/png" href="' . h(panel_path('/assets/lumi_symbol.png')) . '"><link rel="stylesheet" href="' . h(panel_path('/assets/admin.css?v=lumiplay-20261207')) . '"></head><body>';
     
     echo '<aside>';
-    echo '<a class="brand" href="' . h(panel_path('/reseller_panel.php')) . '"><img src="' . h(panel_brand_logo()) . '" alt="VORTEX TV"></a>';
+    echo '<a class="brand" href="' . h(panel_path('/reseller_panel.php')) . '"><img src="' . h(panel_brand_logo()) . '" alt="Lumi Play"></a>';
     echo '<p class="eyebrow">PAINEL DE REVENDA</p>';
     echo '<div style="background: rgba(255,255,255,0.05); padding: 12px; border-radius: 8px; margin-bottom: 20px;">';
     echo '<p style="font-size: 13px; font-weight: 600; margin: 0;">' . h($reseller['display_name']) . '</p>';
@@ -273,7 +323,7 @@ function reseller_page_start(string $title, array $reseller): void {
     echo '</nav>';
     
     echo '<form action="' . h(panel_path('/reseller_logout.php')) . '" method="post" style="margin-top: auto;">' . csrf_field() . '<button class="quiet">Sair</button></form>';
-    echo '<p class="muted">VORTEX TV · Revenda</p>';
+    echo '<p class="muted">Lumi Play · Revenda</p>';
     echo '</aside>';
     
     echo '<main><header><div><p class="eyebrow">PAINEL DE REVENDA</p><h1>' . h($title) . '</h1></div></header>';
@@ -446,8 +496,6 @@ elseif ($page === 'users') {
         echo '<thead><tr><th>Nome</th><th>Usuário</th><th>Servidor</th><th>Status</th><th>Atividade</th><th>Último Acesso</th><th>Criado Em</th><th>Ações</th></tr></thead>';
         echo '<tbody>';
         foreach ($users as $user) {
-            $server = execute('SELECT name FROM servers WHERE id=?', [(int)$user['server_id']])->fetch();
-            
             $is_online = ($user['last_seen'] >= time() - 120);
             $is_active = ($user['last_seen'] >= time() - 300);
             
@@ -470,7 +518,7 @@ elseif ($page === 'users') {
             echo '<tr>';
             echo '<td>' . h($user['display_name']) . '</td>';
             echo '<td>' . h($user['username']) . '</td>';
-            echo '<td>' . h($server['name'] ?? 'N/A') . '</td>';
+            echo '<td>' . h($user['server_name'] ?? 'N/A') . '</td>';
             echo '<td>' . ($user['blocked'] ? '🔴 Bloqueado' : '🟢 Ativo') . '</td>';
             echo '<td><strong style="color: ' . $activity_color . ';">' . $activity_status . '</strong></td>';
             echo '<td>' . date('d/m/Y H:i', (int)$user['last_seen']) . '</td>';
@@ -595,7 +643,7 @@ elseif ($page === 'subresellers' && $reseller['is_master']) {
 elseif ($page === 'create_subreseller' && $reseller['is_master']) {
     echo '<section class="panel">';
     echo '<h2>Criar Sub-Revenda</h2>';
-    echo '<p class="muted">Crie uma sub-revenda vinculada à sua conta Master.</p>';
+    echo '<p class="muted">Crie uma sub-revenda vinculada à sua conta Master. Créditos disponíveis para transferência: <strong>' . $available_credits . '</strong></p>';
     echo '<form method="post">' . csrf_field();
     echo '<input type="hidden" name="action" value="reseller_create_subreseller">';
     echo '<div class="grid">';
@@ -607,14 +655,15 @@ elseif ($page === 'create_subreseller' && $reseller['is_master']) {
     echo '<label>Plano<select name="plan" required>';
     echo '<option value="">Selecione o plano</option>';
     foreach ($plans as $key => $plan_info) {
-        // Apenas planos não-master para sub-revendas
+        // Apenas planos não-master para sub-revendas, respeitando o saldo da Master
         if ($plan_info['type'] !== 'master') {
-            echo '<option value="' . h($key) . '">' . h($plan_info['name']) . ' - ' . $plan_info['credits'] . ' créditos</option>';
+            $insufficient = $available_credits < (int)$plan_info['credits'];
+            echo '<option value="' . h($key) . '" ' . ($insufficient ? 'disabled' : '') . '>' . h($plan_info['name']) . ' - ' . (int)$plan_info['credits'] . ' créditos' . ($insufficient ? ' (saldo insuficiente)' : '') . '</option>';
         }
     }
     echo '</select></label>';
     echo '</div>';
-    echo '<button>Criar Sub-Revenda</button>';
+    echo '<button ' . ($available_credits < 10 ? 'disabled' : '') . '>Criar Sub-Revenda</button>';
     echo ' <a class="button quiet" href="' . h(panel_path('/reseller_panel.php?page=subresellers')) . '">Cancelar</a>';
     echo '</form>';
     echo '</section>';

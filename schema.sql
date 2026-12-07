@@ -7,3 +7,4 @@ CREATE TABLE IF NOT EXISTS logs(id INTEGER PRIMARY KEY AUTOINCREMENT,event TEXT 
 CREATE TABLE IF NOT EXISTS rate_limits(rate_key TEXT PRIMARY KEY,hits INTEGER NOT NULL,expires INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_users_last ON users(last_seen);
 CREATE INDEX IF NOT EXISTS idx_devices_token ON devices(token_hash);
+CREATE TABLE IF NOT EXISTS stable_devices(stable_key TEXT PRIMARY KEY,device_id TEXT NOT NULL UNIQUE,friendly_id TEXT NOT NULL);

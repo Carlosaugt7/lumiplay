@@ -18,8 +18,9 @@ function profile_store(int $user,int $server,string $username,string $password):
  execute('INSERT OR IGNORE INTO manual_access(user_id) VALUES(?)',[$user]);
 }
 function profile_user(array $device):array {
- profiles_schema();$user=execute('SELECT u.* FROM users u LEFT JOIN manual_access m ON m.user_id=u.id WHERE u.id=? AND u.blocked=0 AND COALESCE(m.removed,0)=0',[$device['user_id']])->fetch();
- if(!$user){if(execute('SELECT 1 FROM manual_access WHERE user_id=? AND removed=1',[$device['user_id']])->fetchColumn())throw new RuntimeException('Acesso removido pelo painel. Entre com outra conta.');throw new RuntimeException('Conta desativada. Fale com o suporte.');}
+ profiles_schema();require_once __DIR__.'/resellers.php';
+ $user=execute('SELECT u.* FROM users u LEFT JOIN manual_access m ON m.user_id=u.id WHERE u.id=? AND u.blocked=0 AND COALESCE(m.removed,0)=0',[$device['user_id']])->fetch();
+ if(!$user||reseller_is_user_blocked((int)$user['id'])){if(execute('SELECT 1 FROM manual_access WHERE user_id=? AND removed=1',[$device['user_id']])->fetchColumn())throw new RuntimeException('Acesso removido pelo painel. Entre com outra conta.');throw new RuntimeException('Conta desativada. Fale com o suporte.');}
  return $user;
 }
 function profile_list(array $device):array {

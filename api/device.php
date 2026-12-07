@@ -5,6 +5,7 @@ require dirname(__DIR__).'/lib/bootstrap.php';$d=post_json();rate_limit('device'
 require dirname(__DIR__).'/lib/device_alias.php';
 
 require ROOT.'/lib/server_profiles.php';profiles_schema();
+require_once ROOT.'/lib/resellers.php';
 
 $friendly=(string)($d['friendly_device_id']??'');if($friendly!==''&&!preg_match('/^[A-Z0-9]{7}$/D',$friendly))json_response('ID amigável inválido.',false,422);
 
@@ -46,7 +47,7 @@ $kind=login_source($id,$username,$url);
 
 if($kind!=='m3u'&&manual_login_removed($username,(int)$server['id']))json_response('Acesso removido pelo painel. Entre com outra conta.',false,403);
 
-$user=$kind==='m3u'?false:execute('SELECT * FROM users WHERE username=? AND server_id=?',[$username,$server['id']])->fetch();if($user&&$user['blocked'])json_response('Usuário bloqueado no aplicativo.',false,403);
+$user=$kind==='m3u'?false:execute('SELECT * FROM users WHERE username=? AND server_id=?',[$username,$server['id']])->fetch();if($user&&($user['blocked']||reseller_is_user_blocked((int)$user['id'])))json_response('Usuário bloqueado no aplicativo.',false,403);
 
 // A different device/account cannot claim an existing user's stored server grants.
 

@@ -102,14 +102,14 @@ function reseller_username_available(string $username, int $exclude_id = 0): boo
 }
 
 // Criar novo revendedor
-function reseller_create(array $data): int {
+function reseller_create(array $data, bool $deduct_from_parent = false): int {
     $username = trim((string)($data['username'] ?? ''));
     $password = (string)($data['password'] ?? '');
     $display_name = trim((string)($data['display_name'] ?? ''));
     $email = trim((string)($data['email'] ?? ''));
     $phone = trim((string)($data['phone'] ?? ''));
     $plan = (string)($data['plan'] ?? '');
-    $parent_id = isset($data['parent_id']) ? (int)$data['parent_id'] : null;
+    $parent_id = isset($data['parent_id']) && $data['parent_id'] !== '' ? (int)$data['parent_id'] : null;
     
     // Validações
     if (!preg_match('/^[A-Za-z0-9_.@-]{3,50}$/', $username)) {
@@ -139,8 +139,9 @@ function reseller_create(array $data): int {
     
     $plan_info = $plans[$plan];
     $is_master = $plan_info['type'] === 'master' ? 1 : 0;
+    $plan_credits = (int)$plan_info['credits'];
     
-    // Se tem parent_id, validar hierarquia
+    // Se tem parent_id, validar hierarquia e saldo da Master (apenas Admin possui créditos ilimitados)
     if ($parent_id !== null) {
         $parent = reseller_get($parent_id);
         if (!$parent['is_master']) {
@@ -149,23 +150,54 @@ function reseller_create(array $data): int {
         if ($is_master) {
             throw new InvalidArgumentException('Sub-revendas não podem ser Master.');
         }
+        if ($deduct_from_parent) {
+            $parent_available = reseller_available_credits($parent_id);
+            if ($parent_available < $plan_credits) {
+                throw new InvalidArgumentException('Saldo insuficiente para criar esta sub-revenda. Créditos disponíveis: ' . $parent_available . '.');
+            }
+        }
     }
     
     $password_hash = password_hash($password, PASSWORD_DEFAULT);
     $now = time();
     
-    execute(
-        'INSERT INTO resellers(parent_id, username, password_hash, display_name, email, phone, plan, is_master, credits_total, credits_used, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,0,?,?)',
-        [$parent_id, $username, $password_hash, $display_name, $email, $phone, $plan, $is_master, $plan_info['credits'], $now, $now]
-    );
-    
-    $reseller_id = (int)db()->lastInsertId();
-    
-    // Log de créditos iniciais
-    reseller_log_credits($reseller_id, 'initial', $plan_info['credits'], 0, $plan_info['credits'], 'Créditos iniciais do plano ' . $plan_info['name']);
-    
-    audit('reseller_created', $username);
-    return $reseller_id;
+    db()->beginTransaction();
+    try {
+        if ($parent_id !== null && $deduct_from_parent) {
+            $parent = reseller_get($parent_id);
+            $parent_available = max(0, (int)$parent['credits_total'] - (int)$parent['credits_used']);
+            if ($parent_available < $plan_credits) {
+                throw new InvalidArgumentException('Saldo insuficiente na conta Master.');
+            }
+            $new_parent_used = (int)$parent['credits_used'] + $plan_credits;
+            execute('UPDATE resellers SET credits_used=?, updated_at=? WHERE id=?', [$new_parent_used, $now, $parent_id]);
+            reseller_log_credits(
+                $parent_id,
+                'consume',
+                -$plan_credits,
+                $parent_available,
+                $parent_available - $plan_credits,
+                'Transferência para nova sub-revenda @' . $username . ' (' . $plan_info['name'] . ')'
+            );
+        }
+
+        execute(
+            'INSERT INTO resellers(parent_id, username, password_hash, display_name, email, phone, plan, is_master, credits_total, credits_used, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,0,?,?)',
+            [$parent_id, $username, $password_hash, $display_name, $email, $phone, $plan, $is_master, $plan_credits, $now, $now]
+        );
+        
+        $reseller_id = (int)db()->lastInsertId();
+        
+        // Log de créditos iniciais
+        reseller_log_credits($reseller_id, 'initial', $plan_credits, 0, $plan_credits, 'Créditos iniciais do plano ' . $plan_info['name']);
+        
+        audit('reseller_created', $username);
+        db()->commit();
+        return $reseller_id;
+    } catch (Throwable $e) {
+        if (db()->inTransaction()) db()->rollBack();
+        throw $e;
+    }
 }
 
 // Atualizar revendedor
@@ -239,7 +271,12 @@ function reseller_remove_credits(int $reseller_id, int $credits, string $descrip
     
     $reseller = reseller_get($reseller_id);
     $old_total = (int)$reseller['credits_total'];
-    $new_total = max(0, $old_total - $credits);
+    $used = (int)$reseller['credits_used'];
+    $available = max(0, $old_total - $used);
+    if ($credits > $available) {
+        throw new InvalidArgumentException('Só é possível remover créditos disponíveis não utilizados (disponível: ' . $available . ').');
+    }
+    $new_total = $old_total - $credits;
     
     execute('UPDATE resellers SET credits_total=?, updated_at=? WHERE id=?', [$new_total, time(), $reseller_id]);
     
@@ -274,17 +311,19 @@ function reseller_consume_credit(int $reseller_id): bool {
 // Liberar crédito (ao excluir usuário)
 function reseller_release_credit(int $reseller_id): void {
     $reseller = reseller_get($reseller_id);
-    $new_used = max(0, (int)$reseller['credits_used'] - 1);
+    $old_used = (int)$reseller['credits_used'];
+    $new_used = max(0, $old_used - 1);
+    $before_available = max(0, (int)$reseller['credits_total'] - $old_used);
+    $after_available = max(0, (int)$reseller['credits_total'] - $new_used);
     
     execute('UPDATE resellers SET credits_used=?, updated_at=? WHERE id=?', [$new_used, time(), $reseller_id]);
     
-    $available = (int)$reseller['credits_total'] - (int)$reseller['credits_used'];
     reseller_log_credits(
         $reseller_id,
         'release',
         1,
-        $available - 1,
-        $available,
+        $before_available,
+        $after_available,
         'Crédito liberado ao excluir usuário'
     );
 }
@@ -336,12 +375,31 @@ function reseller_get_by_user(int $user_id): ?array {
 // Listar usuários de um revendedor
 function reseller_list_users(int $reseller_id): array {
     return execute(
-        'SELECT u.*, ru.created_at AS linked_at FROM users u 
+        'SELECT u.*, ru.created_at AS linked_at, COALESCE(s.name, \'N/A\') AS server_name FROM users u 
         JOIN reseller_users ru ON ru.user_id=u.id 
+        LEFT JOIN servers s ON s.id=u.server_id
         WHERE ru.reseller_id=? 
         ORDER BY u.last_seen DESC',
         [$reseller_id]
     )->fetchAll();
+}
+
+// Verificar se o usuário pertence a um revendedor (ou Master pai) bloqueado
+function reseller_is_user_blocked(int $user_id): bool {
+    if ($user_id <= 0) return false;
+    static $tableReady = null;
+    if ($tableReady === null) {
+        $tableReady = (bool)execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reseller_users'")->fetchColumn();
+    }
+    if (!$tableReady) return false;
+    return (bool)execute(
+        'SELECT 1 FROM reseller_users ru
+         JOIN resellers r ON r.id = ru.reseller_id
+         LEFT JOIN resellers p ON p.id = r.parent_id
+         WHERE ru.user_id = ? AND (r.blocked = 1 OR COALESCE(p.blocked, 0) = 1)
+         LIMIT 1',
+        [$user_id]
+    )->fetchColumn();
 }
 
 // Estatísticas do revendedor (versão otimizada com cache de 1 minuto)
@@ -468,6 +526,12 @@ function reseller_authenticate(string $username, string $password): ?array {
     if ($reseller['blocked']) {
         return null;
     }
+    if (!empty($reseller['parent_id'])) {
+        $parent = execute('SELECT blocked FROM resellers WHERE id=?', [(int)$reseller['parent_id']])->fetch();
+        if ($parent && $parent['blocked']) {
+            return null;
+        }
+    }
     
     // Atualizar último login
     execute('UPDATE resellers SET last_login=? WHERE id=?', [time(), $reseller['id']]);
@@ -487,6 +551,13 @@ function reseller_authenticated(): ?array {
         if ($reseller['blocked']) {
             unset($_SESSION['reseller_id']);
             return null;
+        }
+        if (!empty($reseller['parent_id'])) {
+            $parent = execute('SELECT blocked FROM resellers WHERE id=?', [(int)$reseller['parent_id']])->fetch();
+            if ($parent && $parent['blocked']) {
+                unset($_SESSION['reseller_id']);
+                return null;
+            }
         }
         
         // Verificar timestamp de autenticação

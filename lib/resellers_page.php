@@ -65,14 +65,18 @@ if ($action_type === 'create' || $action_type === 'edit') {
         echo '<label>Plano<select name="plan" required>';
         echo '<option value="">Selecione o plano</option>';
         
+        $grouped = ['master' => [], 'reseller' => []];
         foreach ($plans as $key => $plan) {
-            // Se é sub-revenda, não mostrar planos master
             if ($is_subreseller && $plan['type'] === 'master') continue;
-            // Se é revenda master, mostrar apenas planos master
-            if (!$is_subreseller && $parent_id === null) {
-                echo '<optgroup label="' . ($plan['type'] === 'master' ? 'Revenda Master' : 'Revenda Normal') . '">';
+            $grouped[$plan['type']][$key] = $plan;
+        }
+        foreach (['master' => 'Revenda Master', 'reseller' => 'Revenda Normal'] as $groupType => $groupLabel) {
+            if (empty($grouped[$groupType])) continue;
+            echo '<optgroup label="' . h($groupLabel) . '">';
+            foreach ($grouped[$groupType] as $key => $plan) {
+                echo '<option value="' . h($key) . '">' . h($plan['name']) . ' - ' . (int)$plan['credits'] . ' créditos</option>';
             }
-            echo '<option value="' . h($key) . '">' . h($plan['name']) . ' - ' . $plan['credits'] . ' créditos</option>';
+            echo '</optgroup>';
         }
         echo '</select></label>';
     } else {
@@ -110,8 +114,8 @@ if ($action_type === 'create' || $action_type === 'edit') {
         echo '<form method="post" style="flex: 1;">' . csrf_field();
         echo '<input type="hidden" name="action" value="reseller_remove_credits">';
         echo '<input type="hidden" name="id" value="' . $edit_id . '">';
-        echo '<label>Remover créditos<input type="number" name="credits" min="1" max="' . $reseller_data['credits_total'] . '" required></label>';
-        echo '<button class="danger">Remover</button>';
+        echo '<label>Remover créditos (disponível: ' . $available . ')<input type="number" name="credits" min="1" max="' . max(1, $available) . '" ' . ($available <= 0 ? 'disabled' : 'required') . '></label>';
+        echo '<button class="danger" ' . ($available <= 0 ? 'disabled' : '') . '>Remover</button>';
         echo '</form>';
         echo '</div>';
         echo '</section>';

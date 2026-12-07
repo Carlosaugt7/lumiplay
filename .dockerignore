@@ -1,0 +1,18 @@
+# Ignorar no build Docker (mantendo apk-server disponível para apk-server/Dockerfile)
+.git
+.gitignore
+.gitattributes
+LUMI PLAY MAX
+private/sessions/*
+private/*.sqlite
+private/*.sqlite-shm
+private/*.sqlite-wal
+private/*.lock
+private/*.jks
+private/*.keystore
+uploads/*
+!uploads/.gitkeep
+*.md
+*.ps1
+*.sh
+*.log

@@ -48,14 +48,14 @@ $s = settings();
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Painel de Revenda · VORTEX TV</title>
-    <link rel="icon" type="image/png" href="<?= h(panel_path('/assets/vortex-logo.png')) ?>">
-    <link rel="stylesheet" href="<?= h(panel_path('/assets/activation.css?v=reseller-20261203')) ?>">
+    <title>Painel de Revenda · Lumi Play</title>
+    <link rel="icon" type="image/png" href="<?= h(panel_path('/assets/lumi_symbol.png')) ?>">
+    <link rel="stylesheet" href="<?= h(panel_path('/assets/activation.css?v=lumiplay-20261207')) ?>">
 </head>
 <body>
     <main>
         <section class="card">
-            <img src="<?= h(panel_brand_logo()) ?>" alt="VORTEX TV" class="logo">
+            <img src="<?= h(panel_brand_logo()) ?>" alt="Lumi Play" class="logo">
             
             <h1>Painel de Revenda</h1>
             <p class="muted">Acesse sua área exclusiva de revendedor</p>
@@ -88,7 +88,7 @@ $s = settings();
     </main>
     
     <footer>
-        <p>VORTEX TV · Sistema de Revenda</p>
+        <p>Lumi Play · Sistema de Revenda</p>
     </footer>
 </body>
 </html>
