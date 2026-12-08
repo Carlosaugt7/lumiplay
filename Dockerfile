@@ -61,4 +61,4 @@ EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=3s --start-period=30s --retries=3 \
     CMD curl -fsS http://localhost/check.php >/dev/null || curl -fsS http://localhost/login.php >/dev/null || exit 1
 
-CMD ["apache2-foreground"]
+CMD ["sh", "-c", "mkdir -p /var/www/html/private/sessions /var/www/html/uploads && chown -R www-data:www-data /var/www/html/private /var/www/html/uploads && exec apache2-foreground"]
