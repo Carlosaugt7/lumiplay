@@ -8,6 +8,7 @@ RUN mkdir -p /usr/share/nginx/html/downloads
 
 COPY apk-server/Lumi-Play-2.3.36.apk /usr/share/nginx/html/downloads/
 COPY apk-server/index.html /usr/share/nginx/html/
+COPY apk-server/version.json /usr/share/nginx/html/
 COPY apk-server/favicon.ico /usr/share/nginx/html/
 COPY assets/lumi_logo_full.png /usr/share/nginx/html/lumi-logo.png
 COPY apk-server/nginx.conf /etc/nginx/conf.d/default.conf
